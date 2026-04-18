@@ -21,7 +21,7 @@ Lo que ya está implementado:
 - Seeder con datos de ejemplo
 - Docker Compose para levantar MariaDB sin dolor
 
-Lo que **no** está (y es intencional): tests automatizados, CORS, Docker del backend completo. Son temas de iteraciones posteriores.
+Lo que **no** está (y es intencional): tests automatizados, Docker del backend completo. Son temas de iteraciones posteriores.
 
 ---
 
@@ -57,9 +57,15 @@ Si ya entiendes cada paso (o estás levantando una segunda máquina), corre esto
 ```bash
 git clone <url-del-repo> demo-api-rest
 cd demo-api-rest
-composer install                                               # instala deps + intenta generar llaves JWT
+composer install
 docker compose up -d                                           # levanta MariaDB
 # Espera ~20s a que el healthcheck esté "healthy" (docker compose ps)
+
+# Genera llaves JWT (ver paso 4 para detalle; en Windows se hace con openssl CLI)
+mkdir -p config/jwt
+openssl genpkey -out config/jwt/private.pem -aes256 -algorithm rsa -pkeyopt rsa_keygen_bits:4096 -pass pass:$(grep JWT_PASSPHRASE .env | cut -d= -f2)
+openssl pkey -in config/jwt/private.pem -out config/jwt/public.pem -pubout -passin pass:$(grep JWT_PASSPHRASE .env | cut -d= -f2)
+
 php bin/console doctrine:database:create --if-not-exists
 php bin/console doctrine:migrations:migrate --no-interaction
 php bin/console app:seed
@@ -67,8 +73,6 @@ symfony serve -d                                               # o: php -S 127.0
 ```
 
 Al terminar: http://localhost:8000/api/v1/doc (Swagger UI), credenciales **`admin@demo.test` / `admin123`**.
-
-> Si estás en **Windows** y `composer install` se quejó al generar las llaves JWT, sigue el paso 4 (opción B) antes de continuar con las migraciones.
 
 ---
 
@@ -115,17 +119,9 @@ DATABASE_URL="mysql://app:app@127.0.0.1:3306/demo_api_rest?serverVersion=11&char
 
 ### Paso 4 — Generar las llaves JWT
 
-> **Si tu `composer install` corrió bien, este paso ya está hecho automáticamente.** El script post-install del proyecto intenta generar las llaves con `--skip-if-exists`, así que si ves `config/jwt/private.pem` y `config/jwt/public.pem`, puedes saltar al paso 5.
+El bundle JWT necesita un par de llaves RSA para firmar y verificar tokens. **Este paso es manual** porque el comando nativo `lexik:jwt:generate-keypair` falla en Windows por un bug conocido de la extensión OpenSSL de PHP.
 
-Si el auto-gen falló (común en Windows por un bug de la extensión OpenSSL de PHP), genera las llaves manualmente:
-
-**Opción A (Linux/Mac/WSL)**: vuelve a intentar el comando nativo:
-
-```bash
-php bin/console lexik:jwt:generate-keypair --overwrite
-```
-
-**Opción B (Windows con Git Bash, si la A falla)**: usa directamente el binario `openssl`:
+**En Windows (con Git Bash o WSL)** — usa directamente el binario `openssl`:
 
 ```bash
 mkdir -p config/jwt
@@ -134,7 +130,13 @@ openssl genpkey -out config/jwt/private.pem -aes256 -algorithm rsa -pkeyopt rsa_
 openssl pkey -in config/jwt/private.pem -out config/jwt/public.pem -pubout -passin pass:TU_PASSPHRASE
 ```
 
-Las llaves quedan en `config/jwt/*.pem` y están gitignoreadas — nunca las commits.
+**En Linux/Mac**: puedes usar el comando nativo:
+
+```bash
+php bin/console lexik:jwt:generate-keypair
+```
+
+Las llaves quedan en `config/jwt/*.pem` y están gitignoreadas — nunca las commits. Si ya tienes las llaves generadas y corres `composer install` de nuevo, no las regenera (se respetan).
 
 ### Paso 5 — Crear la base de datos y correr migraciones
 
@@ -484,6 +486,85 @@ $this->em->getFilters()->enable('soft_deletable');
 
 ---
 
+## 6c. CORS — cómo está configurado
+
+El backend permite que un frontend en otro origen (por ejemplo un Vue sirviéndose en `http://localhost:5173` con Vite) lo consuma sin que el navegador bloquee los requests. Esto es lo que hace posible que un `fetch()` cross-origin funcione.
+
+### Piezas
+
+1. **`nelmio/cors-bundle`** instalado en `composer.json`.
+2. **`config/packages/nelmio_cors.yaml`** define qué orígenes, métodos y headers se permiten:
+   ```yaml
+   nelmio_cors:
+       defaults:
+           origin_regex: true
+           allow_origin: ['%env(CORS_ALLOW_ORIGIN)%']
+           allow_methods: ['GET', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE']
+           allow_headers: ['Content-Type', 'Authorization']
+           expose_headers: ['Link']
+           max_age: 3600
+       paths:
+           '^/api/': null
+   ```
+3. **`.env`** tiene `CORS_ALLOW_ORIGIN='^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$'`. Es un regex que acepta cualquier puerto de `localhost` o `127.0.0.1` en `http` o `https`. Perfecto para desarrollo.
+
+### Cómo funciona (para los curiosos)
+
+Cuando el Vue hace `fetch('http://localhost:8000/api/v1/books', { headers: { Authorization: 'Bearer ...' }})`, el navegador primero manda un `OPTIONS /api/v1/books` (llamado **preflight**) preguntando "¿me dejas hacer GET con header Authorization desde este origen?". El bundle responde con los headers `Access-Control-Allow-*`. Si todo cuadra, el navegador ejecuta el `GET` real.
+
+Sin CORS configurado, el `OPTIONS` fallaría con `405 Method Not Allowed` y el navegador bloquearía el `GET` silenciosamente — el fetch quedaría "pegado" hasta timeout.
+
+### Cambiar el origen permitido
+
+Si tu front corre en un dominio que no sea localhost, edita `.env.local` (no el `.env` committeado):
+
+```bash
+# ejemplo: permitir solo el dominio de tu staging
+CORS_ALLOW_ORIGIN='^https://app\.staging\.miempresa\.com$'
+```
+
+El valor es un **regex**. Tenés que escapar los puntos con `\.` y anclar con `^$` para evitar coincidencias parciales.
+
+### Por qué no usamos un proxy de Vite
+
+El proxy de Vite es una alternativa válida, pero deja el código del front acoplado al puerto de desarrollo. Con CORS configurado en el backend, la URL del backend está explícita en el código del front (`fetch('http://localhost:8000/...')`), lo cual es más claro y lo mismo que pasará en producción.
+
+---
+
+## 6d. `ContentLengthListener` — por qué existe un listener raro
+
+En `src/EventListener/ContentLengthListener.php` hay un listener que solo hace una cosa: **añadir el header `Content-Length` a toda respuesta bajo `/api/*`**. Parece tonto. No lo es.
+
+### El problema que resuelve
+
+El servidor built-in de PHP (`php -S`) — el que usamos en desarrollo — **omite el header `Content-Length`** al responder. En su lugar, manda `Connection: close` y confía en que el cierre de la conexión TCP marcará el fin del body.
+
+Con `curl` directo al backend, eso funciona. Pero cuando hay un proxy en el medio (típicamente el dev server de Vite con su `server.proxy`), la cosa se rompe:
+
+1. Browser → Vite: conexión keep-alive (reutilizable)
+2. Vite → backend: conexión nueva, lee hasta EOF
+3. Backend cierra la conexión (fin del body en su perspectiva)
+4. Vite reenvía bytes al browser en la conexión keep-alive
+5. Vite no sabe decirle al browser "ya no hay más bytes" porque no calculó `Content-Length` (ni viene `Transfer-Encoding: chunked`)
+6. **El browser espera más bytes hasta el timeout**. Las tablas del front "se quedan pegadas".
+
+### La solución
+
+El listener calcula `strlen($response->getContent())` y setea el header antes de emitir. El proxy ahora sabe exactamente cuántos bytes reenviar, y el browser cierra el body cuando llega al byte anunciado.
+
+### Detalles de implementación
+
+- **Solo actúa bajo `/api/*`** — no interfiere con Swagger UI, assets estáticos o perfiler.
+- **Respeta respuestas que ya tienen el header** (p.ej. streaming).
+- **Se salta `BinaryFileResponse` y `StreamedResponse`** porque en esos casos el tamaño real no se conoce de antemano.
+- **Prioridad `-1024`** para correr después de los demás listeners (CORS, compresión, etc.).
+
+### ¿Lo vas a necesitar en producción?
+
+No. Nginx + PHP-FPM, Apache, Caddy, todos setean `Content-Length` automáticamente. Pero dejar el listener no hace daño: si ya hay header, no lo reemplaza.
+
+---
+
 ## 7. Cómo agregar un recurso nuevo — receta paso a paso
 
 Supongamos que quieres agregar un recurso `Publisher` (editorial). Sigue estos pasos replicando exactamente el patrón de `Author`:
@@ -708,7 +789,29 @@ Buena señal — es el listener global convirtiendo una excepción a la respuest
 
 ### El token funciona en curl pero no en el navegador
 
-Probablemente CORS: hoy el backend no está configurado para aceptar requests cross-origin. Es un gap conocido — cuando se integre con un frontend en otro puerto, hay que instalar `nelmio/cors-bundle`.
+CORS está configurado vía `nelmio/cors-bundle`. Por defecto acepta cualquier origen `http://localhost:*` y `http://127.0.0.1:*` (ver `CORS_ALLOW_ORIGIN` en `.env`). Si tu front corre en otro dominio, actualiza ese regex en el `.env` o en `.env.local`.
+
+### Las peticiones del front (Vue, React, etc.) se quedan "pegadas" hasta el timeout del navegador
+
+Dos causas posibles, ambas ya resueltas en este repo — si vuelven a aparecer es porque algo se desactivó:
+
+1. **Preflight CORS** bloqueado: el navegador recibe un `405 Method Not Allowed` al `OPTIONS` antes del request real. Verifica que `config/packages/nelmio_cors.yaml` existe y que el origen de tu front coincide con `CORS_ALLOW_ORIGIN` del `.env`. Detalle completo en la sección 6c.
+2. **Sin `Content-Length`**: `php -S` por defecto omite el header y responde `Connection: close`. Si hay un proxy (Vite) en medio, el browser nunca sabe cuándo termina el body. El listener en `src/EventListener/ContentLengthListener.php` lo arregla automáticamente. Detalle completo en la sección 6d.
+
+Diagnóstico rápido desde terminal:
+
+```bash
+# ¿Preflight OK?
+curl -i -X OPTIONS http://localhost:8000/api/v1/books \
+  -H 'Origin: http://localhost:5173' \
+  -H 'Access-Control-Request-Method: GET' \
+  -H 'Access-Control-Request-Headers: Authorization'
+# Debe devolver 200 + headers Access-Control-Allow-*
+
+# ¿Viene Content-Length?
+curl -i http://localhost:8000/api/v1/doc.json
+# Debe incluir "Content-Length: <numero>" en los headers
+```
 
 ### "No hay carpeta `vendor/`"
 
