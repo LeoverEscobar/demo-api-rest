@@ -1,0 +1,749 @@
+{
+    "openapi": "3.0.0",
+    "info": {
+        "title": "Demo API REST",
+        "description": "API de ejemplo \u2014 cat\u00e1logo de libros y autores.\nTodas las rutas bajo /api/v1 requieren autenticaci\u00f3n JWT,\nsalvo /api/v1/auth/login y /api/v1/doc.\n",
+        "version": "1.0.0"
+    },
+    "paths": {
+        "/api/v1/auth/login": {
+            "post": {
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Autentica un usuario y devuelve un token JWT",
+                "description": "`security: []` en la anotaci\u00f3n OpenAPI sobrescribe el\nrequisito global de `bearerAuth` \u2014 sin \u00e9l, Swagger UI pedir\u00eda\nun token incluso para el endpoint cuya misi\u00f3n es emitirlo.",
+                "operationId": "post_app_auth_login",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LoginRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Autenticaci\u00f3n exitosa",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LoginResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Credenciales inv\u00e1lidas"
+                    },
+                    "422": {
+                        "description": "Validaci\u00f3n fallida"
+                    }
+                },
+                "security": []
+            }
+        },
+        "/api/v1/authors": {
+            "get": {
+                "tags": [
+                    "Authors"
+                ],
+                "summary": "Lista paginada de autores ordenada por apellido",
+                "description": "`?page` y `?size` son opcionales; los defaults se materializan\ncon `PageQuery` = new `PageQuery()` en la firma. El\n`validationFailedStatusCode: 422` sobreescribe el default (404)\nde `MapQueryString` para mantener consistente el contrato de\nerrores: los par\u00e1metros inv\u00e1lidos siempre devuelven 422.",
+                "operationId": "get_app_author_list",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "default": 1,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "P\u00e1gina de autores",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/AuthorResponse"
+                                            }
+                                        },
+                                        "page": {
+                                            "$ref": "#/components/schemas/PageMeta"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "422": {
+                        "description": "Par\u00e1metros de paginaci\u00f3n inv\u00e1lidos"
+                    }
+                }
+            },
+            "post": {
+                "tags": [
+                    "Authors"
+                ],
+                "summary": "Crea un nuevo autor",
+                "operationId": "post_app_author_create",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateAuthorRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Autor creado",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuthorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "422": {
+                        "description": "Validaci\u00f3n fallida"
+                    }
+                }
+            }
+        },
+        "/api/v1/authors/{id}": {
+            "get": {
+                "tags": [
+                    "Authors"
+                ],
+                "summary": "Obtiene un autor por id",
+                "description": "El `requirements: ['id' => '\\d+']` filtra en el router: un\nrequest como `/api/v1/authors/abc` devuelve 404 del router\nsin siquiera entrar al controller.",
+                "operationId": "get_app_author_get",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "\\d+"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Autor encontrado",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuthorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "404": {
+                        "description": "Autor no encontrado"
+                    }
+                }
+            },
+            "put": {
+                "tags": [
+                    "Authors"
+                ],
+                "summary": "Actualiza un autor existente",
+                "operationId": "put_app_author_update",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "\\d+"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateAuthorRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Autor actualizado",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuthorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "404": {
+                        "description": "Autor no encontrado"
+                    },
+                    "422": {
+                        "description": "Validaci\u00f3n fallida"
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Authors"
+                ],
+                "summary": "Elimina un autor",
+                "operationId": "delete_app_author_delete",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "\\d+"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Autor eliminado"
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "404": {
+                        "description": "Autor no encontrado"
+                    }
+                }
+            }
+        },
+        "/api/v1/books": {
+            "get": {
+                "tags": [
+                    "Books"
+                ],
+                "summary": "Lista paginada de libros con sus autores embebidos",
+                "description": "Usa el envoltorio gen\u00e9rico {@see \\App\\Dto\\Pagination\\Page} \u2014\nla estructura exacta del `data[]` se declara inline en la\nanotaci\u00f3n OpenAPI para que Nelmio genere el schema correcto.",
+                "operationId": "get_app_book_list",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "default": 1,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "P\u00e1gina de libros",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/BookResponse"
+                                            }
+                                        },
+                                        "page": {
+                                            "$ref": "#/components/schemas/PageMeta"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "422": {
+                        "description": "Par\u00e1metros de paginaci\u00f3n inv\u00e1lidos"
+                    }
+                }
+            },
+            "post": {
+                "tags": [
+                    "Books"
+                ],
+                "summary": "Crea un nuevo libro y lo asocia a uno o m\u00e1s autores",
+                "description": "El payload incluye `authorIds: int[]` con los ids ya existentes.\nEl service valida que todos los ids existan antes de persistir.",
+                "operationId": "post_app_book_create",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateBookRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Libro creado",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BookResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "422": {
+                        "description": "Validaci\u00f3n fallida o autores inexistentes"
+                    }
+                }
+            }
+        },
+        "/api/v1/books/{id}": {
+            "get": {
+                "tags": [
+                    "Books"
+                ],
+                "summary": "Obtiene un libro por id",
+                "operationId": "get_app_book_get",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "\\d+"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Libro encontrado",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BookResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "404": {
+                        "description": "Libro no encontrado"
+                    }
+                }
+            },
+            "put": {
+                "tags": [
+                    "Books"
+                ],
+                "summary": "Actualiza un libro existente (reemplaza sus autores)",
+                "description": "`authorIds` es reemplazo total: lo que no venga en el nuevo\narray se desasocia del libro.",
+                "operationId": "put_app_book_update",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "\\d+"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateBookRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Libro actualizado",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BookResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "404": {
+                        "description": "Libro no encontrado"
+                    },
+                    "422": {
+                        "description": "Validaci\u00f3n fallida o autores inexistentes"
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Books"
+                ],
+                "summary": "Elimina un libro",
+                "operationId": "delete_app_book_delete",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "\\d+"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Libro eliminado"
+                    },
+                    "401": {
+                        "description": "Autenticaci\u00f3n requerida"
+                    },
+                    "404": {
+                        "description": "Libro no encontrado"
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "LoginRequest": {
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "default": ""
+                    },
+                    "password": {
+                        "type": "string",
+                        "default": "",
+                        "minLength": 6
+                    }
+                },
+                "type": "object"
+            },
+            "PageQuery": {
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "default": 1,
+                        "minimum": 0,
+                        "exclusiveMinimum": true
+                    },
+                    "size": {
+                        "type": "integer",
+                        "default": 20,
+                        "maximum": 100,
+                        "minimum": 1
+                    }
+                },
+                "type": "object"
+            },
+            "CreateAuthorRequest": {
+                "properties": {
+                    "firstName": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 100
+                    },
+                    "lastName": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 100
+                    },
+                    "biography": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 5000
+                    }
+                },
+                "type": "object"
+            },
+            "UpdateAuthorRequest": {
+                "properties": {
+                    "firstName": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 100
+                    },
+                    "lastName": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 100
+                    },
+                    "biography": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 5000
+                    }
+                },
+                "type": "object"
+            },
+            "CreateBookRequest": {
+                "properties": {
+                    "title": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 200
+                    },
+                    "isbn": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 20
+                    },
+                    "publicationYear": {
+                        "type": "integer",
+                        "nullable": true,
+                        "default": null,
+                        "maximum": 2100,
+                        "minimum": 1450
+                    },
+                    "synopsis": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 10000
+                    },
+                    "authorIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "default": [],
+                        "minItems": 1
+                    }
+                },
+                "type": "object"
+            },
+            "UpdateBookRequest": {
+                "properties": {
+                    "title": {
+                        "type": "string",
+                        "default": "",
+                        "maxLength": 200
+                    },
+                    "isbn": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 20
+                    },
+                    "publicationYear": {
+                        "type": "integer",
+                        "nullable": true,
+                        "default": null,
+                        "maximum": 2100,
+                        "minimum": 1450
+                    },
+                    "synopsis": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 10000
+                    },
+                    "authorIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "default": [],
+                        "minItems": 1
+                    }
+                },
+                "type": "object"
+            },
+            "LoginResponse": {
+                "required": [
+                    "token"
+                ],
+                "properties": {
+                    "token": {
+                        "type": "string"
+                    },
+                    "tokenType": {
+                        "type": "string",
+                        "default": "Bearer"
+                    },
+                    "expiresIn": {
+                        "type": "integer",
+                        "default": 3600
+                    }
+                },
+                "type": "object"
+            },
+            "AuthorResponse": {
+                "required": [
+                    "id",
+                    "firstName",
+                    "lastName"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "biography": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "type": "object"
+            },
+            "PageMeta": {
+                "required": [
+                    "number",
+                    "size",
+                    "totalItems",
+                    "totalPages"
+                ],
+                "properties": {
+                    "number": {
+                        "type": "integer"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "totalItems": {
+                        "type": "integer"
+                    },
+                    "totalPages": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "BookResponse": {
+                "required": [
+                    "id",
+                    "title",
+                    "authors"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "isbn": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "publicationYear": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "synopsis": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "authors": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AuthorResponse"
+                        }
+                    }
+                },
+                "type": "object"
+            }
+        },
+        "securitySchemes": {
+            "bearerAuth": {
+                "type": "http",
+                "bearerFormat": "JWT",
+                "scheme": "bearer"
+            }
+        }
+    },
+    "security": [
+        {
+            "bearerAuth": []
+        }
+    ],
+    "tags": [
+        {
+            "name": "Auth"
+        },
+        {
+            "name": "Authors"
+        },
+        {
+            "name": "Books"
+        }
+    ]
+}
